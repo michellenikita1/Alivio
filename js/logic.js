@@ -4,7 +4,7 @@
   else root.Logic = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const SCHEMA = 1, DEFAULT_RATE = 16.5;
+  const SCHEMA = 2, DEFAULT_RATE = 16.5;
   const PROJECT_STAGES = ['Idea', 'Building', 'Testing', 'Live', 'Paused'];
   const MODELS = ['One-off download', 'Subscription', 'Service', 'Other'];
   const CATEGORIES = ['Domain', 'Hosting', 'Tools/subscriptions', 'Ads', 'Design', 'Fees', 'Other'];
@@ -151,7 +151,7 @@
       id: id(p.id), name: str(p.name, 120) || 'Untitled', promise: str(p.promise, 400), buyer: str(p.buyer, 300), model: pick(p.model, MODELS, 'Other'),
       priceUSD: pos(p.priceUSD), priceZAR: pos(p.priceZAR), launchUSD: pos(p.launchUSD), launchZAR: pos(p.launchZAR),
       stage: pick(p.stage, PROJECT_STAGES, 'Idea'), next: str(p.next, 400), rules: str(p.rules, 1000), stores: str(p.stores, 300),
-      archived: !!p.archived, created: date(p.created), template: str(p.template, 30), week: week(p.week), weeks: week(p.weeks || 8), stages,
+      discoverId: str(p.discoverId, 60), archived: !!p.archived, created: date(p.created), template: str(p.template, 30), week: week(p.week), weeks: week(p.weeks || 8), stages,
       tasks: arr(p.tasks).map(t => ({ id: id(t.id), stageId: ok.has(t.stageId) ? t.stageId : stages[0].id, title: str(t.title, 300) || 'Step', week: week(t.week), done: !!t.done, doneAt: isDate(t.doneAt) ? t.doneAt : '', today: !!t.today, carried: !!t.carried, notes: str(t.notes), learnt: str(t.learnt), g: str(t.g, 40) })),
       budget: pos(p.budget),
       expenses: arr(p.expenses).map(e => ({ id: id(e.id), date: date(e.date), item: str(e.item, 200), cat: pick(e.cat, CATEGORIES, 'Other'), amount: pos(e.amount), cur: cur(e.cur), rate: rateOf(e.rate), monthly: !!e.monthly, ended: isDate(e.ended) ? e.ended : '' })),
@@ -169,7 +169,8 @@
       schema: SCHEMA,
       settings: { name: str(s.name, 40), rate: rateOf(s.rate), rateUpdated: isDate(s.rateUpdated) ? s.rateUpdated : '', lastBackup: isDate(s.lastBackup) ? s.lastBackup : '', firstUse: date(s.firstUse), wishShare: Math.min(100, pos(s.wishShare, 100)), wishProject: str(s.wishProject, 60), chestPass: Math.min(5, Math.max(1, Math.round(num(s.chestPass, 3)))), hideInstall: !!s.hideInstall },
       projects: arr(d.projects).map(cleanProject),
-      ideas: arr(d.ideas).map(i => ({ id: id(i.id), title: str(i.title, 200) || 'Idea', note: str(i.note), buyer: str(i.buyer, 300), model: pick(i.model, MODELS, 'Other'), priceUSD: pos(i.priceUSD), priceZAR: pos(i.priceZAR), created: date(i.created), archived: !!i.archived, chest: Object.fromEntries(CHEST.map(k => { const c = (i.chest || {})[k] || {}; return [k, { on: !!c.on, text: str(c.text, 1000) }]; })) })),
+      ideas: arr(d.ideas).map(i => ({ id: id(i.id), title: str(i.title, 200) || 'Idea', note: str(i.note), buyer: str(i.buyer, 300), model: pick(i.model, MODELS, 'Other'), priceUSD: pos(i.priceUSD), priceZAR: pos(i.priceZAR), discoverId: str(i.discoverId, 60), created: date(i.created), archived: !!i.archived, chest: Object.fromEntries(CHEST.map(k => { const c = (i.chest || {})[k] || {}; return [k, { on: !!c.on, text: str(c.text, 1000) }]; })) })),
+      discover: arr(d.discover).map(x => ({ id: id(x.id), title: str(x.title,120), category: pick(x.category, ['Marketing','Design','Spreadsheets','Productivity','Services','Other'], 'Other'), buyer: str(x.buyer,180), problem: str(x.problem,350), workflow: str(x.workflow,350), test: str(x.test,350), model: pick(x.model, MODELS, 'Other'), source: pick(x.source, ['Starter','AI'], 'Starter'), status: pick(x.status, ['new','liked','saved','notfor'], 'new') })).filter(x => x.title),
       wishes: arr(d.wishes).map(w => ({ id: id(w.id), name: str(w.name, 200) || 'Wish', why: str(w.why, 1000), emoji: str(w.emoji, 8), value: pos(w.value), cur: cur(w.cur), rate: rateOf(w.rate), link: /^https?:\/\//i.test(w.link || '') ? str(w.link, 1000) : '', photo: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(w.photo || '') ? w.photo : '', got: !!w.got, gotAt: isDate(w.gotAt) ? w.gotAt : '', paid: pos(w.paid) })),
       guide: arr(d.guide).map(g => ({ id: id(g.id), title: str(g.title, 120) || 'Notes', text: str(g.text, 40000) }))
     };
@@ -182,7 +183,7 @@
   }
   function merge(state, data) {
     let added = 0;
-    ['projects', 'ideas', 'wishes', 'guide'].forEach(k => { const have = new Set(state[k].map(x => x.id)); data[k].forEach(x => { if (!have.has(x.id)) { state[k].push(x); added++; } }); });
+    ['projects', 'ideas', 'wishes', 'guide', 'discover'].forEach(k => { const have = new Set(state[k].map(x => x.id)); data[k].forEach(x => { if (!have.has(x.id)) { state[k].push(x); added++; } }); });
     return added;
   }
   const backupDue = (s, today = localDate()) => daysBetween(s.lastBackup || s.firstUse, today) >= 7;
