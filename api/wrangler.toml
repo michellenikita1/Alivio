@@ -1,0 +1,13 @@
+name = "alivio-discover"
+main = "worker.mjs"
+compatibility_date = "2026-12-27"
+[vars]
+# Replace this with the exact origin of your deployed Alivio if different.
+ALLOWED_ORIGIN = "https://michellenikita1.github.io"
+OPENAI_MODEL = "gpt-6-luna"
+[[ratelimits]]
+name = "AI_RATE_LIMIT"
+namespace_id = "10583"
+[ratelimits.simple]
+limit = 3
+period = 60

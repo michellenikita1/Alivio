@@ -81,3 +81,15 @@ dialog form{padding:0 18px calc(18px + env(safe-area-inset-bottom))}.sh{position
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(prefers-reduced-transparency:reduce){#tabs{background:var(--cream);backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(prefers-contrast:more){.card,.tile,details.grp{border:1px solid var(--ink)}}
+
+/* Tiny Apps and Discover use the same Alivio cards, cream and sky header. */
+#tabs a{min-width:44px;text-align:center;line-height:1.12}
+@media(max-width:480px){#tabs{padding-left:5px;padding-right:5px}#tabs a{font-size:.66rem;padding:2px 0}#tabs svg{width:21px;height:21px}}
+@media(max-width:340px){#tabs a{font-size:.61rem}#tabs svg{width:20px;height:20px}}
+.site-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.site-row:first-of-type{margin-top:10px}.site-row:last-of-type{padding-bottom:4px}
+.site-row .btn{flex:none}.site-row .grow p{margin-top:4px}
+.tiny-project{display:block;color:inherit;text-decoration:none}
+.discover-card h2{font-size:1.28rem}.discover-card .two{gap:8px}
+.btn:disabled{opacity:.55;cursor:default}
+.step-answer{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card);padding:14px;border-radius:14px;border:1px solid var(--line);line-height:1.6}

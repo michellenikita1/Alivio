@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import worker from '../api/worker.mjs';
+const origin='https://example.github.io',token='x'.repeat(40),env={ALLOWED_ORIGIN:origin,ACCESS_TOKEN:token,OPENAI_API_KEY:'test-only',AI_RATE_LIMIT:{limit:async()=>({success:true})}};
+const request=(auth=token,body={signals:{}},o=origin)=>new Request('https://example.workers.dev',{method:'POST',headers:{Origin:o,Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(body)});
+assert.equal((await worker.fetch(request(token,{},'https://wrong.example'),env)).status,403);
+assert.equal((await worker.fetch(request('wrong'),env)).status,401);
+assert.equal((await worker.fetch(request(),{...env,AI_RATE_LIMIT:{limit:async()=>({success:false})}})).status,429);
+assert.equal((await worker.fetch(request(),{...env,OPENAI_API_KEY:undefined})).status,503);
+assert.equal((await worker.fetch(request(token,{signals:{},extra:'X'.repeat(9000)}),env)).status,400);
+let called=0;globalThis.fetch=async(url,{body})=>{called++;assert.equal(url,'https://api.openai.com/v1/responses');const b=JSON.parse(body);assert.equal(b.store,false);assert.equal(b.model,'gpt-6-luna');assert(!b.input.includes('secret-text'));const idea={title:'Test idea',category:'Marketing',buyer:'Solo creator',problem:'Repeated task',workflow:'Simple workflow',test:'Ask users',model:'One-off download'};return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({ideas:[idea,{...idea,title:'B'},{...idea,title:'C'}]})}]}]}));};
+const response=await worker.fetch(request(token,{signals:{Marketing:{saved:3,private:'secret-text'}}}),env);assert.equal(response.status,200);assert.equal((await response.json()).ideas.length,3);assert.equal(called,1);assert.equal(response.headers.get('Cache-Control'),'no-store');
+console.log('PASS: Worker auth, origin, size, rate limit, filtered data and mocked OpenAI response');
+assert.equal((await worker.fetch(request(token,{action:'step',step:'Payments'}),env)).status,400);
+globalThis.fetch=async(url,{body})=>{
+ const b=JSON.parse(body),context=JSON.parse(b.input);
+ assert.equal(context.question,'What is a payment link?');
+ assert.equal(context.step,'Set up payment');
+ assert.equal(context.notes,'');
+ assert.equal(context.project,'');
+ assert.equal(b.store,false);
+ return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Compare payment links using the official provider pages.'}]}]}));
+};
+const step=await worker.fetch(request(token,{action:'step',step:'Set up payment',guidance:'Compare services',question:'What is a payment link?'}),env);
+assert.equal(step.status,200);assert.match((await step.json()).answer,/provider pages/);
+console.log('PASS: scoped question and answer, no implicit project details');

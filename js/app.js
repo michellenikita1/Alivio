@@ -2,7 +2,13 @@
 (function () {
 'use strict';
 const L = Logic, G = Guide, $ = s => document.querySelector(s);
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
+Object.assign(G.items, Tiny.byKey);
+G.templates.push({id:'tiny',name:'Tiny Apps',about:'11 steps from micro-behaviour to paid pilot',model:'Subscription'});
+const previousStart = G.start;
+G.start = id => id === 'tiny' ? Tiny.start() : previousStart(id);
+let aiEndpoint = '', aiToken = '', aiBusy = false;
+const stepAnswers = new Map();
 let S, ui = { group: 'week', edit: false, open: {}, metric: 'leads', refQ: '', refCat: '' }, installEvt = null, timer = null;
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const Z = L.fmtZAR, amt = x => (x.cur === 'USD' ? L.fmtUSD : Z);
@@ -18,6 +24,8 @@ const I = Object.fromEntries(Object.entries({
   today: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
   projects: '<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/>',
   ideas: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>',
+  discover: '<circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2.1 5.5-5.5 2.1 2.1-5.5z"/>',
+  tiny: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   money: '<path d="M4 19h16M7 16v-4M12 16V7M17 16v-7"/>',
   wishes: '<path d="M7 18a4 4 0 0 1-.6-8 5.5 5.5 0 0 1 10.6-1A4.5 4.5 0 0 1 17 18z"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -98,7 +106,7 @@ function phaseBar(p) {
   return `<div class="phases" role="img" aria-label="${g.done} of ${g.total} steps done">${g.phases.map((f, i) => `<div>${track(f.pct)}<span class="${i === g.current ? 'now' : ''}">${f.name}</span></div>`).join('')}</div><p class="sm muted">Week ${p.week} of ${p.weeks} · ${g.done} of ${plural(g.total, 'step')} done</p>`;
 }
 function taskRow(p, t, o = {}) {
-  const st = p.stages.find(s => s.id === t.stageId), meta = [o.stage !== false && st && st.name, o.week && `Week ${t.week}`, t.carried && !t.done && 'Carried over'].filter(Boolean).join(' · '), d = `data-p="${p.id}" data-t="${t.id}"`;
+  const st = p.stages.find(s => s.id === t.stageId), meta = [o.stage !== false && st && st.name, o.week && `Week ${t.week}`, t.carried && !t.done && 'Carried over', o.stage !== undefined && Tiny.websites(t.g,t.title).length + ' sites'].filter(Boolean).join(' · '), d = `data-p="${p.id}" data-t="${t.id}"`;
   const right = o.edit ? `<button class="ico" data-act="up" ${d} aria-label="Move up" ${o.i === 0 ? 'disabled' : ''}>${I.up}</button><button class="ico" data-act="down" ${d} aria-label="Move down" ${o.last ? 'disabled' : ''}>${I.down}</button><button class="ico" data-act="editTask" ${d} aria-label="Edit step">${I.edit}</button>` : t.done ? '' : `<button class="ico ${t.today ? 'on' : ''}" data-act="star" ${d} aria-label="${t.today ? 'Remove from today' : 'Do today'}" aria-pressed="${t.today}">${I.star}</button>`;
   return `<div class="task ${t.done ? 'done' : ''}"><button class="check" role="checkbox" aria-checked="${t.done}" aria-label="Done: ${esc(t.title)}" data-act="toggle" ${d}><i></i></button><a href="#/t/${p.id}/${t.id}"><span>${esc(t.title)}</span><span class="sm muted">${esc(meta)}</span></a>${right}</div>`;
 }
@@ -182,10 +190,27 @@ const PT = {
     return `<section class="card">${rows.map(([l, v]) => `<div style="margin-bottom:12px"><span class="sm muted">${l}</span><br>${esc(v)}</div>`).join('')}<button class="btn small" data-act="editProject" data-p="${p.id}">Edit details</button></section><section class="card"><h2>Stages</h2>${p.stages.map(s => `<button class="tap" data-act="editStage" data-p="${p.id}" data-id="${s.id}"><span class="grow">${esc(s.name)}</span><span class="sm muted">${L.PHASES[s.phase]}</span></button>`).join('')}<button class="link" data-act="editStage" data-p="${p.id}">Add a stage</button></section><section class="card"><h2>What I've learnt</h2>${learnt.map(t => `<a class="tap" href="#/t/${p.id}/${t.id}"><span><strong>${esc(t.title)}</strong><br>${esc(t.learnt)}</span></a>`).join('') || '<p class="muted">Lessons you write on your steps collect here.</p>'}</section>`;
   }
 };
+function websitesCard(t) {
+  const ws=Tiny.websites(t.g,t.title);
+  return '<section class="card"><h2>Recommended websites</h2><p class="sm muted">Start with a free option where possible. Check current fees, eligibility and terms on the provider’s site.</p>' + ws.map((w,i)=>`<div class="site-row"><div class="grow"><strong>${esc(w.name)}</strong><p class="sm muted">${esc(w.use)}</p><p class="sm">${esc(w.cost)}</p></div><a class="btn alt small" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(w.name)}">Open</a></div>`).join('') + '</section>';
+}
 V.t = (pid, tid) => {
   const p = P(pid), t = p && p.tasks.find(x => x.id === tid); if (!t) return missing('#/projects');
   const g = G.items[t.g], refs = Ref.forStep(g, t.title), st = p.stages.find(s => s.id === t.stageId), d = `data-p="${pid}" data-t="${tid}"`, li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
-  return header(t.title, '', { back: `#/p/${pid}/steps`, right: `<button class="round" data-act="editTask" ${d} aria-label="Edit step">${I.edit}</button>` }) + `<main class="wrap"><section class="card"><div class="chips"><span class="chip">${esc(p.name)}</span><span class="chip b">Week ${t.week}</span><span class="chip o">${esc(st.name)}</span></div><button class="btn full mt" data-act="toggle" ${d}>${t.done ? 'Mark as not done' : 'Mark as done'}</button>${t.done ? '' : `<div class="two mt"><button class="btn alt small" data-act="star" ${d}>${t.today ? 'Remove from today' : 'Do today'}</button><button class="btn alt small" data-act="push" ${d}>Push to next week</button></div>`}</section><section class="card lilac"><h2>Stuck, or want a first draft?</h2><p>This copies a prompt with your project, step and notes. Paste it into the Claude app.</p><button class="btn full mt" data-act="askClaude" ${d}>Ask Claude</button></section>${g ? `<section class="card guide"><h2 style="margin-top:0">How to do it</h2><p class="why">${esc(g.why)}</p><h3>Steps</h3><ol>${li(g.steps)}</ol><h3>Example</h3><p class="quote">${esc(g.example)}</p><h3>Common mistakes</h3><ul>${li(g.mistakes)}</ul><div class="tip"><strong>Extra tip from Claude</strong><br>${esc(g.tip)}</div></section>` : ''}${refs.length ? `<section class="card"><h2>Tools and terms in this step</h2><div class="chips">${refs.map(r => `<a class="btn alt small" href="#/ref/${r.id}">${esc(r.name)}</a>`).join('')}</div></section>` : ''}<section class="card"><label class="f">Notes<textarea data-note="notes" ${d} rows="5" placeholder="Links, ideas, what you've done so far">${esc(t.notes)}</textarea></label><label class="f" style="margin:0">What I learnt<textarea data-note="learnt" ${d} rows="4" placeholder="One line you'd want to remember next time">${esc(t.learnt)}</textarea></label></section></main>`;
+  return header(t.title, '', { back: `#/p/${pid}/steps`, right: `<button class="round" data-act="editTask" ${d} aria-label="Edit step">${I.edit}</button>` }) + `<main class="wrap"><section class="card"><div class="chips"><span class="chip">${esc(p.name)}</span><span class="chip b">Week ${t.week}</span><span class="chip o">${esc(st.name)}</span></div><button class="btn full mt" data-act="toggle" ${d}>${t.done ? 'Mark as not done' : 'Mark as done'}</button>${t.done ? '' : `<div class="two mt"><button class="btn alt small" data-act="star" ${d}>${t.today ? 'Remove from today' : 'Do today'}</button><button class="btn alt small" data-act="push" ${d}>Push to next week</button></div>`}</section><section class="card lilac"><h2>Stuck, or want a first draft?</h2><button class="btn full mt" data-act="askStepAI" ${d}>Ask AI about this step</button><p class="sm muted mt">Optional live OpenAI help. You choose what to send.</p>${stepAnswers.has(pid+'/'+tid)?'<div class="step-answer mt"><strong>Latest AI answer</strong><p class="mt">'+esc(stepAnswers.get(pid+'/'+tid))+'</p><p class="sm muted mt">Verify important details before acting. This answer is kept for this session only.</p></div>':''}<p>${t.g.startsWith('tiny-') ? 'Copy a tailored prompt and open ChatGPT. Check the included information before pasting.' : 'This copies a prompt with your project, step and notes. Paste it into the Claude app.'}</p><button class="btn full mt" data-act="${t.g.startsWith('tiny-') ? 'askChat' : 'askClaude'}" ${d}>${t.g.startsWith('tiny-') ? 'Copy prompt for ChatGPT' : 'Ask Claude'}</button></section>${websitesCard(t)}${g ? `<section class="card guide"><h2 style="margin-top:0">How to do it</h2>${t.g.startsWith('tiny-')&&g.at!=null?'<a class="link" target="_blank" rel="noopener noreferrer" href="'+Tiny.source+'&t='+g.at+'s">Video segment</a>':''}<p class="why">${esc(g.why)}</p><h3>Steps</h3><ol>${li(g.steps)}</ol><h3>Example</h3><p class="quote">${esc(g.example)}</p><h3>Common mistakes</h3><ul>${li(g.mistakes)}</ul><div class="tip"><strong>Practical tip</strong><br>${esc(g.tip)}</div></section>` : ''}${refs.length ? `<section class="card"><h2>Tools and terms in this step</h2><div class="chips">${refs.map(r => `<a class="btn alt small" href="#/ref/${r.id}">${esc(r.name)}</a>`).join('')}</div></section>` : ''}<section class="card"><label class="f">Notes<textarea data-note="notes" ${d} rows="5" placeholder="Links, ideas, what you've done so far">${esc(t.notes)}</textarea></label><label class="f" style="margin:0">What I learnt<textarea data-note="learnt" ${d} rows="4" placeholder="One line you'd want to remember next time">${esc(t.learnt)}</textarea></label></section></main>`;
+};
+V.tiny = () => {
+  const ps=S.projects.filter(p=>!p.archived&&(p.template==='tiny'||p.tasks.some(t=>t.g.startsWith('tiny-'))));
+  return header('Tiny Apps','One narrow problem, one useful app.') + `<main class="wrap"><section class="card lilac"><h2>Start your next tiny app</h2><p>Research a recurring frustration, prove it, build the smallest useful workflow, and find paying users.</p><button class="btn full mt" data-act="newTiny">Create Tiny Apps project</button>${S.projects.some(p=>!p.archived&&p.template!=='tiny'&&!p.tasks.some(t=>t.g.startsWith('tiny-')))?'<button class="btn alt full mt" data-act="addTiny">Add checklist to an existing project</button>':''}</section>
+  ${ps.length?'<div class="head"><h2>Your tiny apps</h2></div>'+ps.map(p=>{const tasks=p.tasks.filter(t=>t.g.startsWith('tiny-')),done=tasks.filter(t=>t.done).length;return `<a class="card tiny-project" href="#/p/${p.id}/steps"><h2>${esc(p.name)}</h2><p class="sm muted">${done} of ${tasks.length} checklist steps done</p><div class="mt">${track(tasks.length?done/tasks.length:0)}</div>${tasks.find(t=>!t.done)?'<p class="mt"><strong>Next:</strong> '+esc(tasks.find(t=>!t.done).title)+'</p>':''}</a>`}).join(''):''}
+  <section class="card"><h2>The five-part method</h2>${Tiny.stages.map(([name],i)=>`<div class="site-row"><div class="grow"><strong>${i+1}. ${esc(name)}</strong><p class="sm muted">${Tiny.steps.filter(t=>t.stage===name).map(t=>esc(t.title)).join(' · ')}</p></div></div>`).join('')}<a class="link" href="${Tiny.source}" target="_blank" rel="noopener noreferrer">Watch the original video</a></section><section class="card peach"><h2>Start with proof, not a revenue promise</h2><p>At 250 paying customers and $79/month, gross recurring revenue would be $19,750/month before costs. Start with one paying pilot, then measure retention.</p></section></main>`;
+};
+V.discover = () => {
+  const ds=S.discover.filter(x=>x.status!=='notfor'), stats=Discover.signals(S);
+  const n=Object.values(stats).reduce((a,b)=>a+b.liked+b.saved+b.skipped+b.sales,0), left=Discover.bank.filter(d=>!S.discover.some(x=>x.id===d.id)).length;
+  return header('Discover','Find small ideas worth testing.')+`<main class="wrap"><section class="card lilac"><h2>Find new ideas</h2><p>Suggestions favour categories you like, save and turn into real sales. Mark what does not fit to improve the next selection.</p><button class="btn full mt" data-act="starterIdeas" ${left?'':'disabled'}>${left?'Show more free ideas':'All starter ideas shown'}</button><button class="btn alt full mt" data-act="generateIdeas" ${aiBusy?'disabled':''}>${aiBusy?'Generating…':'Generate with OpenAI'}</button><p class="sm muted mt">${aiEndpoint?'AI endpoint configured for this session.':'Free ideas work offline. Live AI requires a secure endpoint and separate API billing.'}</p><button class="link" data-act="aiSetup">Configure AI</button>${n?'<p class="sm">Learning from '+n+' feedback and sales signals.</p>':''}</section>
+  <a class="card tiny-project" href="#/tiny"><strong>Want to build a small app?</strong><p class="sm muted">Use the evidence-first Tiny Apps checklist.</p></a>
+  ${ds.slice().reverse().map(d=>`<section class="card discover-card"><div class="chips"><span class="chip">${esc(d.category)}</span><span class="chip b">${esc(d.source)}</span></div><h2 class="mt">${esc(d.title)}</h2><p class="sm muted">${esc(d.buyer)} · ${esc(d.model)}</p><p class="mt"><strong>Problem:</strong> ${esc(d.problem)}</p><p class="mt"><strong>Smallest workflow:</strong> ${esc(d.workflow)}</p><p class="mt"><strong>First test:</strong> ${esc(d.test)}</p><div class="two mt"><button class="btn small ${d.status==='liked'?'':'alt'}" data-act="ideaFeedback" data-id="${d.id}" data-v="liked" aria-pressed="${d.status==='liked'}" ${d.status==='saved'?'disabled':''}>${d.status==='liked'?'Liked':'Useful'}</button><button class="btn alt small" data-act="ideaFeedback" data-id="${d.id}" data-v="notfor" ${d.status==='saved'?'disabled':''}>Not for me</button></div><button class="btn full mt" data-act="saveDiscover" data-id="${d.id}" ${d.status==='saved'?'disabled':''}>${d.status==='saved'?'Saved to Ideas':'Save to Ideas'}</button></section>`).join('')||'<section class="card"><p class="muted">Start with a free set of ideas.</p></section>'}</main>`;
 };
 V.ideas = () => {
   const list = S.ideas.filter(i => !i.archived);
@@ -220,7 +245,7 @@ V.ref = id => {
 V.how = k => { const g = G.items[k]; if (!g) return missing('#/guide'); const li = a => a.map(x => `<li>${esc(x)}</li>`).join(''); return header(g.title, '', { back: '#/guide' }) + `<main class="wrap"><section class="card guide"><p class="why">${esc(g.why)}</p><h3>Steps</h3><ol>${li(g.steps)}</ol><h3>Example</h3><p class="quote">${esc(g.example)}</p><h3>Common mistakes</h3><ul>${li(g.mistakes)}</ul><div class="tip"><strong>Extra tip from Claude</strong><br>${esc(g.tip)}</div></section></main>`; };
 V.settings = () => {
   const s = S.settings;
-  return header('Settings', '', { back: '#/today' }) + `<main class="wrap"><section class="card"><h2>Backups</h2><p>${s.lastBackup ? `Last backup: ${niceDate(s.lastBackup)}.` : 'No backup yet.'} Keep the file somewhere off this phone, such as Google Drive, iCloud or email.</p><button class="btn full mt" data-act="export">Back up now</button><button class="btn alt full mt" data-act="import">Load a plan or backup</button><button class="btn alt full mt" data-act="copies">Restore a safety copy</button><p class="sm muted mt">Alivio also keeps up to 7 recent copies on this device. They won't help if you lose the phone or clear its browser data.</p></section><section class="card"><h2>Your details</h2><button class="tap" data-act="prefs"><span class="grow">Your name<br><span class="sm muted">Used in the greeting</span></span><span class="r">${esc(s.name || 'Add')}</span></button><button class="tap" data-act="rate"><span class="grow">Exchange rate</span><span class="r">R${s.rate} = $1</span></button><button class="tap" data-act="prefs"><span class="grow">CHEST nudge</span><span class="r">${s.chestPass} of 5</span></button></section>${standalone() ? '' : `<section class="card sky2"><h2>Install on your phone</h2>${installEvt ? '<button class="btn small" data-act="install">Install Alivio</button>' : `<p><strong>Android:</strong> open this page in Chrome, tap the three dots, then Add to Home screen or Install app.</p><p class="mt"><strong>iPhone:</strong> open it in Safari, tap Share, then Add to Home Screen. Open Alivio from the new icon before you load your plan.</p>`}</section>`}<section class="card"><h2>About Alivio</h2><p>Version ${VERSION}. Free, private and offline. Nothing you type leaves this device unless you export or copy it.</p><p class="sm muted mt">Paid upgrades to consider later: cloud sync between devices, or live guidance through the Claude API. Neither is included.</p><button class="btn bad small mt" data-act="erase">Erase everything on this device</button></section></main>`;
+  return header('Settings', '', { back: '#/today' }) + `<main class="wrap"><section class="card"><h2>Backups</h2><p>${s.lastBackup ? `Last backup: ${niceDate(s.lastBackup)}.` : 'No backup yet.'} Keep the file somewhere off this phone, such as Google Drive, iCloud or email.</p><button class="btn full mt" data-act="export">Back up now</button><button class="btn alt full mt" data-act="import">Load a plan or backup</button><button class="btn alt full mt" data-act="copies">Restore a safety copy</button><p class="sm muted mt">Alivio also keeps up to 7 recent copies on this device. They won't help if you lose the phone or clear its browser data.</p></section><section class="card"><h2>Your details</h2><button class="tap" data-act="prefs"><span class="grow">Your name<br><span class="sm muted">Used in the greeting</span></span><span class="r">${esc(s.name || 'Add')}</span></button><button class="tap" data-act="rate"><span class="grow">Exchange rate</span><span class="r">R${s.rate} = $1</span></button><button class="tap" data-act="prefs"><span class="grow">CHEST nudge</span><span class="r">${s.chestPass} of 5</span></button></section>${standalone() ? '' : `<section class="card sky2"><h2>Install on your phone</h2>${installEvt ? '<button class="btn small" data-act="install">Install Alivio</button>' : `<p><strong>Android:</strong> open this page in Chrome, tap the three dots, then Add to Home screen or Install app.</p><p class="mt"><strong>iPhone:</strong> open it in Safari, tap Share, then Add to Home Screen. Open Alivio from the new icon before you load your plan.</p>`}</section>`}<section class="card"><h2>About Alivio</h2><p>Version ${VERSION}. Core features are private and offline. Your data stays here unless you export, copy, open an external site, or explicitly request live AI.</p><p class="sm muted mt">Live Discover AI is optional and requires a private server endpoint and separate OpenAI API billing. Discover sends only category feedback totals when you approve a request. Step help sends your question and the task guidance; project notes are included only if you choose. Cloud sync is not included.</p><button class="btn bad small mt" data-act="erase">Erase everything on this device</button></section></main>`;
 };
 const missing = back => header('Not here any more', 'It may have been deleted or moved.', { back }) + '<main class="wrap"></main>';
 
@@ -231,7 +256,7 @@ function render() {
   const route = location.hash, name = Object.prototype.hasOwnProperty.call(V, r) ? r : 'today';
   $('#app').innerHTML = V[name](...a);
   const tab = { p: 'projects', t: 'projects', idea: 'ideas' }[name] || name;
-  $('#tabs').innerHTML = [['today', 'Today'], ['projects', 'Projects'], ['ideas', 'Ideas'], ['money', 'Money'], ['wishes', 'Wishes']].map(([k, l]) => `<a href="#/${k}" class="${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I[k]}${l}</a>`).join('');
+  $('#tabs').innerHTML = [['today', 'Today'], ['projects', 'Projects'], ['ideas', 'Ideas'], ['discover', 'Discover'], ['tiny', 'Tiny Apps'], ['money', 'Money'], ['wishes', 'Wishes']].map(([k, l]) => `<a href="#/${k}" class="${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${I[k]}${l}</a>`).join('');
   if (route !== lastRoute) { if (!(/^#\/p\//.test(route) && /^#\/p\//.test(lastRoute))) scrollTo(0, 0); ui.edit = false; lastRoute = route; }
 }
 addEventListener('hashchange', () => { flush(); closeSheet(); render(); });
@@ -246,9 +271,10 @@ function useRate(cur, rate) { if (cur === 'USD' && rate > 0) { S.settings.rate =
 const remove = (arr, id) => { const i = arr.findIndex(x => x.id === id); if (i > -1) arr.splice(i, 1); };
 const upsert = (arr, old, v) => { if (old) Object.assign(old, v); else arr.push({ id: L.uid(), ...v }); };
 
-function projectForm(p, from) {
+function projectForm(p, from, template) {
   const v = p || { model: 'One-off download', stage: from ? 'Idea' : 'Building', template: 'digital', ...(from && { name: from.title, buyer: from.buyer, model: from.model, priceUSD: from.priceUSD, priceZAR: from.priceZAR }) };
   if (!p && v.model === 'Service') v.template = 'service';
+  if (!p && template==='tiny') {v.template='tiny';v.model='Subscription';v.stage='Idea';}
   sheet({ title: p ? 'Edit project' : 'New project', vals: v, focus: p || from ? '' : 'name', ok: p ? 'Save' : 'Create project', fields: [
     { k: 'name', l: 'Name', req: true }, ...(p ? [] : [{ k: 'template', l: 'Start from', t: 'select', o: G.templates.map(t => [t.id, `${t.name}: ${t.about}`]) }]),
     { k: 'promise', l: 'One-line promise', t: 'area', ph: 'What the buyer gets, and how fast' }, { k: 'buyer', l: 'Who buys it' }, { k: 'model', l: 'Model', t: 'select', o: L.MODELS },
@@ -256,7 +282,7 @@ function projectForm(p, from) {
     { k: 'stage', l: 'Status', t: 'select', o: L.PROJECT_STAGES }, { k: 'next', l: 'Next step' }, { k: 'stores', l: 'Where it sells' }, { k: 'rules', l: 'Rules to keep', t: 'area' }],
     save(r) {
       if (p) { Object.assign(p, r); commit(); return; }
-      const n = L.cleanProject({ ...r, ...G.start(r.template), id: L.uid(), created: L.localDate(), week: 1, weeks: 8 });
+      const n = L.cleanProject({ ...r, ...G.start(r.template), discoverId: from && from.discoverId, id: L.uid(), created: L.localDate(), week: 1, weeks: 8 });
       S.projects.push(n); if (from) from.archived = true; save(); location.hash = `#/p/${n.id}/steps`;
       toast(from ? 'Your idea is now a project' : 'Project created');
     } });
@@ -317,7 +343,7 @@ async function applyData(res, replace) {
   if (replace) { const keep = S.settings; S = res.data; if (!res.hasSettings) S.settings = keep; msg = 'Your data is loaded'; } else { const n = L.merge(S, res.data); msg = n ? `${plural(n, 'item')} added` : 'You already have everything in that file'; }
   ui.open = {}; closeSheet(); await save(); location.hash = '#/today'; render(); toast(msg); askPersist();
 }
-const hasData = () => S.projects.length + S.ideas.length + S.wishes.length + S.guide.length > 0;
+const hasData = () => S.projects.length + S.ideas.length + S.wishes.length + S.guide.length + S.discover.length > 0;
 function loadText(text) {
   let res; try { res = L.readFile(text); } catch (e) { toast(e.message); return; }
   const c = `${plural(res.data.projects.length, 'project')}, ${plural(res.data.ideas.length, 'idea')} and ${plural(res.data.wishes.length, 'wish').replace('wishs', 'wishes')}`;
@@ -327,14 +353,29 @@ function loadText(text) {
 function pickFile() { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json,text/plain'; i.id = 'importer'; i.hidden = true; const old = $('#importer'); if (old) old.remove(); document.body.append(i); i.onchange = async () => { const f = i.files[0]; i.remove(); if (f) loadText(await f.text()); }; i.click(); }
 const askPersist = () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); };
 
-async function copyPrompt(p, t) {
-  flush(); const text = L.prompt(p, t, G.items[t.g], S.settings.rate);
+async function answerStep(payload,pid,tid) {
+  if(aiBusy)return;
+  aiBusy=true;toast('Asking OpenAI…');
+  try {
+    const res=await fetch(aiEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+aiToken},body:JSON.stringify(payload),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000)});
+    if(!res.ok)throw Error('HTTP '+res.status);
+    const data=await res.json();
+    if(typeof data.answer!=='string'||!data.answer.trim())throw Error('No answer');
+    const answer=data.answer.slice(0,10000);
+    stepAnswers.set(pid+'/'+tid,answer);
+    if(!$('#sheet').open&&location.hash==='#/t/'+pid+'/'+tid)render();
+    toast('AI answer ready on the step');
+  }catch(e){toast('Live AI unavailable. Check the endpoint and billing, or use the copy prompt option.');}
+  finally{aiBusy=false;}
+}
+async function copyPrompt(p, t, chat=false, override=null) {
+  flush(); const text = override || L.prompt(p, t, G.items[t.g], S.settings.rate); const provider=chat?'ChatGPT':'Claude', url=chat?'https://chatgpt.com':'https://claude.ai/new';
   let ok = false; try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { /* shown below */ }
-  sheet({ title: ok ? 'Prompt copied' : 'Copy this prompt', intro: ok ? 'Open Claude, press and hold in the message box, then tap Paste.' : "Your browser didn't allow copying. Press and hold the text, then Select all and Copy.", fields: [{ html: `<a class="btn full" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer" style="margin-bottom:14px">Open Claude</a><textarea readonly rows="12" aria-label="Prompt">${esc(text)}</textarea>` }] });
+  sheet({ title: ok ? 'Prompt copied' : 'Copy this prompt', intro: ok ? `Open ${provider}, press and hold in the message box, then tap Paste.` : "Your browser didn't allow copying. Press and hold the text, then Select all and Copy.", fields: [{ html: `<a class="btn full" href="${url}" target="_blank" rel="noopener noreferrer" style="margin-bottom:14px">Open ${provider}</a><textarea readonly rows="12" aria-label="Prompt">${esc(text)}</textarea>` }] });
   if (!ok) { // Older copy method, for browsers that refuse the first one.
     const box = $('#sheet textarea'); box.focus(); box.select();
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    if (ok) { $('#sheet h2').textContent = 'Prompt copied'; $('#sheet form>p').textContent = 'Open Claude, press and hold in the message box, then tap Paste.'; }
+    if (ok) { $('#sheet h2').textContent = 'Prompt copied'; $('#sheet form>p').textContent = `Open ${provider}, press and hold in the message box, then tap Paste.`; }
   }
 }
 
@@ -350,6 +391,26 @@ const A = {
   group(d) { ui.group = d.v; render(); }, editMode() { ui.edit = !ui.edit; render(); }, metric(d) { ui.metric = d.v; render(); }, refCat(d) { ui.refCat = d.v; render(); },
   newTask(d) { const p = P(d.p); taskForm(p, null, { week: d.week ? Number(d.week) : p.week, stageId: d.stage || (p.stages[L.progress(p).current === -1 ? 0 : Math.max(0, p.stages.findIndex(s => s.phase === L.progress(p).current))] || p.stages[0]).id }); },
   editTask(d) { const p = P(d.p); taskForm(p, p.tasks.find(x => x.id === d.t)); }, askClaude(d) { const p = P(d.p); return copyPrompt(p, p.tasks.find(x => x.id === d.t)); },
+  newTiny() { projectForm(null,null,'tiny'); },
+  addTiny() { const ps=S.projects.filter(p=>!p.archived&&p.template!=='tiny'&&!p.tasks.some(t=>t.g.startsWith('tiny-'))); if(!ps.length)return; sheet({title:'Add Tiny Apps checklist',intro:'Adds 11 steps to the chosen project. Your existing steps, notes and progress stay as they are.',vals:{project:ps[0].id},fields:[{k:'project',l:'Choose project',t:'select',o:ps.map(p=>[p.id,p.name])}],ok:'Add checklist',save(r){const p=P(r.project);const n=Tiny.addTo(p,L.uid);L.stretch(p);commit();location.hash='#/p/'+p.id+'/steps';toast(n+' steps added');}}); },
+  starterIdeas() { const rows=Discover.pick(S); if(!rows.length)return toast('All starter ideas have been shown');S.discover.push(...rows);commit();toast(rows.length+' ideas added'); },
+  ideaFeedback(d) {const row=S.discover.find(x=>x.id===d.id);if(!row||row.status==='saved')return;change(d.v==='notfor'?'Preference saved':'Marked useful',()=>{row.status=row.status===d.v?'new':d.v;});},
+  saveDiscover(d) {const row=S.discover.find(x=>x.id===d.id);if(!row||row.status==='saved')return;change('Saved to Ideas',()=>{const idea=L.clean({ideas:[{title:row.title,buyer:row.buyer,model:row.model,discoverId:row.id,note:[row.problem,row.workflow,'First test: '+row.test].join('\n')}]}).ideas[0];S.ideas.unshift(idea);row.status='saved';});},
+  aiSetup() {sheet({title:'Configure OpenAI',intro:'Set up a protected HTTPS endpoint using the API instructions in the repository. Never enter your OpenAI API key here. Credentials are held in memory for this session only.',vals:{endpoint:aiEndpoint},fields:[{k:'endpoint',l:'Private endpoint URL',req:true,ph:'https://your-worker.workers.dev'},{k:'token',l:'Endpoint access passcode',t:'password',req:true}],ok:'Connect for this session',save(r){let u;try{u=new URL(r.endpoint);}catch{return 'Enter a valid HTTPS endpoint.'}if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)return 'Use a plain HTTPS URL with no credentials or query.';aiEndpoint=u.href;aiToken=r.token;render();toast('Endpoint configured; not yet tested');}}); },
+  generateIdeas() {if(aiBusy)return;if(!aiEndpoint||!aiToken){A.aiSetup();return;}ask('Generate with OpenAI?','This sends category feedback counts and linked project sales counts (no notes, names, prices or customer data) to your configured endpoint and OpenAI. API usage may cost money.','Generate ideas',async()=>{aiBusy=true;render();try{const res=await fetch(aiEndpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+aiToken},body:JSON.stringify({action:'discover',signals:Discover.signals(S)}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000)});if(!res.ok)throw Error('HTTP '+res.status);const payload=await res.json();const rows=Discover.AIrows(payload.ideas,L.uid,S.discover);if(!rows.length)throw Error('No valid new ideas');S.discover.push(...rows);toast(rows.length+' new ideas added');}catch(e){toast('Live AI unavailable. Check the endpoint and billing, or use free ideas.');}finally{aiBusy=false;commit();}});},
+  askStepAI(d) {
+    const p=P(d.p),t=p&&p.tasks.find(x=>x.id===d.t);if(!t)return;
+    if(!aiEndpoint||!aiToken){A.aiSetup();return;}
+    if(aiBusy)return toast('An AI request is already running');
+    if($('#sheet').open)closeSheet();
+    sheet({title:'Ask AI about this step',intro:'Your question, step title and built-in step guidance are sent to the configured endpoint and OpenAI. Include project context only if you choose. Avoid private customer or payment details. API usage may cost money.',fields:[{k:'question',l:'Your question',t:'area',req:true,ph:'What are you stuck on?'},{k:'include',l:'Include project name, buyer, promise and my notes for this step',t:'check'}],ok:'Send question',save(r){
+      if(r.question.length>1200)return 'Keep your question under 1,200 characters.';
+      const g=G.items[t.g], context=r.include?{project:p.name,buyer:p.buyer,promise:p.promise,notes:t.notes.slice(0,1800)}:{};
+      const payload={action:'step',question:r.question,step:t.title,guidance:g?g.steps.join('\n').slice(0,2000):'',context};
+      setTimeout(()=>answerStep(payload,p.id,t.id),0);
+    }});
+  },
+  askChat(d) {const p=P(d.p),t=p.tasks.find(x=>x.id===d.t);const research=['tiny-behaviour','tiny-evidence','tiny-scope','tiny-prototype','tiny-build'].includes(t.g);return copyPrompt(p,t,true,research?Tiny.prompt(p,t):null);},
   newProject() { projectForm(); }, editProject(d) { projectForm(P(d.p)); }, ideaToProject(d) { projectForm(null, S.ideas.find(i => i.id === d.id)); },
   projectMenu(d) { const p = P(d.p), b = (a, l, k) => `<button type="button" class="btn ${k} full mt" data-act="${a}" data-p="${p.id}">${l}</button>`; sheet({ title: p.name, fields: [{ html: b('editProject', 'Edit details', '') + b('archive', p.archived ? 'Bring back from archive' : 'Archive', 'alt') + b('deleteProject', 'Delete project', 'bad') }] }); },
   archive(d) { closeSheet(); const p = P(d.p); change(p.archived ? 'Project is back' : 'Project archived', () => { p.archived = !p.archived; }); },
